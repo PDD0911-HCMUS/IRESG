@@ -1,9 +1,32 @@
-from flask import Blueprint
-from .IRESGController import IRESGController
+from functools import lru_cache
 
-rev_v2_api = Blueprint('rev_v2', __name__)
-controller = IRESGController()
+from fastapi import APIRouter, File, Form, UploadFile
 
-rev_v2_api.add_url_rule("/create_gallery", view_func=controller.create_gallery, methods=["GET"], strict_slashes=False)
-rev_v2_api.add_url_rule("/retrieve", view_func=controller.retrieve, methods = ['POST'], strict_slashes=False)
-rev_v2_api.add_url_rule("/images/<filename>", view_func=controller.serve_image, methods = ['GET'], strict_slashes=False)
+
+router = APIRouter(tags=["image retrieval"])
+
+
+@lru_cache(maxsize=1)
+def get_controller():
+    from .IRESGController import IRESGController
+
+    return IRESGController()
+
+
+@router.get("/create_gallery")
+def create_gallery():
+    return get_controller().create_gallery()
+
+
+@router.post("/retrieve")
+def retrieve(
+    file: UploadFile = File(...),
+    triplets: str = Form(...),
+    edit: int = Form(...),
+):
+    return get_controller().retrieve(file=file, triplet_str=triplets, edit=edit)
+
+
+@router.get("/images/{filename}")
+def serve_image(filename: str):
+    return get_controller().serve_image(filename)

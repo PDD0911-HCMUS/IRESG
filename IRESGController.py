@@ -1,5 +1,6 @@
 from config import db
-from flask import request, jsonify, send_from_directory
+from fastapi import HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy.exc import SQLAlchemyError
 import torch
 from pathlib import Path
@@ -18,6 +19,8 @@ from PIL import Image
 import json
 from transformers import BertTokenizer
 import traceback
+import os
+import shutil
 
 class IRESGController:
     def __init__(self):
@@ -149,30 +152,17 @@ class IRESGController:
 
         return img, trip
     
-    def retrieve(self):
+    def retrieve(self, file: UploadFile, triplet_str: str, edit: int):
         try:
-            if 'file' not in request.files:
-                return jsonify(
-                    Data = None,
-                    Status = False, 
-                    Msg = 'No file part in the request'
-                    )
+            fileName = Path(file.filename or "").name
+            if not fileName:
+                return {"Data": None, "Status": False, "Msg": "No selected file"}
 
-            file = request.files['file']
-            triplet_str = request.form['triplets']
-            edit = int(request.form['edit'])
-            if file.filename == '':
-                return jsonify(
-                    Data = None,
-                    Status = False, 
-                    Msg = 'No selected file'
-                )
-            if file:
-                filepath = os.path.join(self.dir_upload, file.filename)
-                file.save(filepath)
+            os.makedirs(self.dir_upload, exist_ok=True)
+            file_name = os.path.join(self.dir_upload, fileName)
+            with open(file_name, "wb") as buffer:
+                shutil.copyfileobj(file.file, buffer)
 
-            fileName = file.filename
-            file_name = self.dir_upload + fileName
             path = Path(file_name.replace('.jpg', '').replace('.png', ''))
             if not path.exists():
                 path.mkdir(parents=True, exist_ok=True)
@@ -216,18 +206,10 @@ class IRESGController:
                 "triplets": None
             }
 
-            return jsonify(
-                Data = res,
-                Status = True, 
-                Msg = ''
-            )
+            return {"Data": res, "Status": True, "Msg": ""}
 
-        except Exception as e:
-            return jsonify(
-                Data = None,
-                Status = False, 
-                Msg = traceback.format_exc()
-            )
+        except Exception:
+            return {"Data": None, "Status": False, "Msg": traceback.format_exc()}
         
     def create_gallery(self):
         dataset_db = create_db(
@@ -272,21 +254,16 @@ class IRESGController:
                 db.session.add(insert_e)
                 # break
             db.session.commit()
-            return jsonify(
-                Data = "",
-                Status = True, 
-                Msg = 'OK'
-            )
+            return {"Data": "", "Status": True, "Msg": "OK"}
         except SQLAlchemyError as e:
             print(str(e))
             db.session.rollback()
-            return jsonify(
-                Data = None,
-                Status = False, 
-                Msg = f'Error: {e}'
-            )
+            return {"Data": None, "Status": False, "Msg": f"Error: {e}"}
         finally:
             db.session.close()
 
     def serve_image(self, filename):
-        return send_from_directory(self.image_folder, filename)
+        image_path = Path(self.image_folder) / Path(filename).name
+        if not image_path.is_file():
+            raise HTTPException(status_code=404, detail="Image not found")
+        return FileResponse(image_path)
